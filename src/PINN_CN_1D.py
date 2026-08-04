@@ -1,6 +1,7 @@
 """
-TP PINN — Équation de la chaleur 1D
-Code à trous : complète les TODO en suivant TP_PINN_1D.md
+
+Physics informed neural network (PINN) — Équation de la chaleur 1D
+
 """
 
 import numpy as np
@@ -13,12 +14,12 @@ from Crank_nicolson_1D import simu_CN_1D
 torch.manual_seed(0)
 
 # -------------------------------------------------------------------
-# Paramètres physiques (adapte si tu veux, mais reste simple pour ce TP)
+# Paramètres physiques
 # -------------------------------------------------------------------
-L = 0.3          # m, longueur de la barre
-alpha = 1.2e-6   # m^2/s
-tau = L**2 / alpha 
-t_max = 3 * tau   # même loi d'échelle que ton 2D
+L = 0.3             # m, longueur de la barre
+alpha = 1.2e-6      # m^2/s
+tau = L**2 / alpha  # loi d'échelle
+t_max = 3 * tau   
 
 T0 = 23.0        # condition initiale uniforme
 T_left = 18.0    # Dirichlet bord gauche
@@ -50,13 +51,12 @@ def generate_collocation_points(n_interior=2000, n_boundary=200, n_initial=200):
 # ÉTAPE 2 — Le réseau
 # -------------------------------------------------------------------
 class PINN(nn.Module):
-    def __init__(self, n_hidden=4, n_neurons=32):
+    def __init__(self, n_hidden=4, n_neurons=32):  
         super().__init__()
         self.net = nn.Sequential(
-            nn.Linear(2,n_neurons),        # transforme 2 nbr en 32  ### cycle a faire autant de fois que n_hidden
-            nn.Tanh(),
-            nn.Linear(n_neurons,n_neurons),
-            nn.Tanh(),
+            nn.Linear(2,n_neurons),          # projection de l'entrée X ( 2 dimensions ) sur l'espace des neuronnes = matrice des poids s'entrainant au fur et a mesure (32 dimensions)    
+            nn.Linear(n_neurons,n_neurons),  # cf ( Y = X * W^T + b )
+            nn.Tanh(),                       # [sortie]   [Poids] [biais]
             nn.Linear(n_neurons,n_neurons),
             nn.Tanh(),
             nn.Linear(n_neurons,1),
@@ -75,7 +75,7 @@ class PINN(nn.Module):
 def pde_residual(model, x, t, alpha_norm):
 
     T = model(x, t)
-    dT_dt = torch.autograd.grad(T , t ,grad_outputs= torch.ones_like(T), create_graph= True)[0] # autograd sort un tuple par def donc on prend le seul element [0]
+    dT_dt = torch.autograd.grad(T , t ,grad_outputs= torch.ones_like(T), create_graph= True)[0] # autograd ressort un tuple par defaut donc on prend le seul element qui nous interesse : [0]
     dT_dx = torch.autograd.grad(T , x ,grad_outputs= torch.ones_like(T), create_graph= True)[0]
     d2T_dx2 = torch.autograd.grad(dT_dx ,x ,grad_outputs= torch.ones_like(dT_dx), create_graph= True)[0]
     residu = dT_dt - alpha_norm * d2T_dx2
@@ -109,22 +109,23 @@ def compute_loss(model, points, alpha_norm, T_left_n, T_right_n, T0_n , w_pde = 
 def train(model, n_epochs=5000, lr=1e-3):
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
 
-    # - normalise T_left, T_right, T0 (T - T_min) / (T_max - T_min), choisis T_min/T_max
-    #   cohérents (ex: T_min=15, T_max=35 pour englober tes bornes)
+    # normalisation de T_left, T_right et T0 en posant T_n = (T - T_min) / (T_max - T_min), avec T_min/T_max
+    # cohérents (ex: T_min=15, T_max=35)
 
     T_left_n = (T_left - T_min)/(T_max - T_min)
     T_right_n = (T_right - T_min)/(T_max - T_min)
     T0_n = (T0- T_min)/(T_max - T_min )
    
-    # - calcule alpha_norm (cf. note dans pde_residual)
+    # - calcul de alpha_norm ( par changement de variable dans l'équation de la diffusion )
 
     alpha_norm = alpha*t_max/L**2
 
-    # - génère les points de collocation une fois
+    # - on génère les points de collocation une fois
 
     points = generate_collocation_points(n_interior=2000, n_boundary=200, n_initial=200)
 
     # - boucle : forward loss, backward, step, print la loss toutes les 500 epochs
+    # permet de voir si le résau apprend de ses erreurs 
 
     for n in range(n_epochs):
         optimizer.zero_grad()
@@ -139,7 +140,8 @@ def train(model, n_epochs=5000, lr=1e-3):
             
     
 # -------------------------------------------------------------------
-# ÉTAPE 6 — Solveur 1D classique pour validation (tu maîtrises déjà cette méthode)
+# ÉTAPE 6 — Solveur 1D classique pour validation ( ici le CN a été choisi mais d'autres auraient pu ếtre plus pertinents cf readme)
+
 # -------------------------------------------------------------------
 R = simu_CN_1D(L,alpha , T0, T_left , T_right , N , Npas )
  
@@ -148,12 +150,10 @@ R = simu_CN_1D(L,alpha , T0, T_left , T_right , N , Npas )
 # -------------------------------------------------------------------
 def compare(model, T_ref, x_ref, dt_ref):
     """
-    TODO :
-    - choisis 3-4 instants t (ex: t=0, t_max/3, 2*t_max/3, t_max)
-    - pour chaque instant, calcule la prédiction du PINN sur x_ref (normalise avant,
-      dé-normalise la sortie après)
-    - trace sur le même graphe : profil PINN (ligne) vs profil solveur classique (points)
-    - calcule et affiche l'erreur max entre les deux
+    - on choisis 3-4 instants t (ex: t=0, tau/3, 2*tau/3, tau ) (t < tau pour bien voir la diffusion )
+    - pour chaque instant, in calcule la prédiction du PINN sur x_ref (en normalisant avant , et on dé-normalise la sortie après) 
+    - on trace sur le même graphe : profil PINN (ligne) vs profil solveur classique (points)
+    - on calcule et affiche l'erreur max entre les deux
     """
 
     t_instants = [0 , 0.1*tau , 0.5*tau , tau]
