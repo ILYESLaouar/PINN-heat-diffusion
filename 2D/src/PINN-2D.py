@@ -244,19 +244,30 @@ def compare(model, R ):
             T_pred_hist[:, :, f] = T_pred * (T_max - T_min) + T_min
  
     erreur_hist = np.abs(T_pred_hist - T_hist)
+
+    rmse = np.sqrt(np.mean((T_pred_hist - T_hist)**2))
+    erreur_relative = rmse / (T_max - T_min) * 100 ### en %
+    print(f"Erreur RMSE relative : {erreur_relative:.2f} %")
+
+
  
     fig, axs = plt.subplots(1, 3, figsize=(15, 4))
     im0 = axs[0].pcolormesh(x_ref, y_ref, T_pred_hist[:, :, 0].T, vmin=10, vmax=40, cmap='jet', shading='gouraud')
     axs[0].set_title("PINN")
-    fig.colorbar(im0, ax=axs[0])
+    fig.colorbar(im0, ax=axs[0], label="T (°C)")
  
     im1 = axs[1].pcolormesh(x_ref, y_ref, T_hist[:, :, 0].T, vmin=10, vmax=40, cmap='jet', shading='gouraud')
     axs[1].set_title("CN (référence)")
-    fig.colorbar(im1, ax=axs[1])
+    fig.colorbar(im1, ax=axs[1], label="T (°C)")
  
     im2 = axs[2].pcolormesh(x_ref, y_ref, erreur_hist[:, :, 0].T, vmin=0, vmax=5, cmap='Reds', shading='gouraud')
     axs[2].set_title("Erreur absolue")
-    fig.colorbar(im2, ax=axs[2])
+    fig.colorbar(im2, ax=axs[2], label=" ΔT (°C)")
+
+    for ax in axs:
+        ax.set_xlabel("x(m)")
+        ax.set_ylabel("y(m)")
+        ax.set_aspect('equal')
  
     suptitle = fig.suptitle("t = 0.00 h")
  
